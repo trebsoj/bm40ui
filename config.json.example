@@ -1,0 +1,3 @@
+{
+  "keymapDir": "/path/to/qmk_firmware/keyboards/<keyboard>/keymaps/<name>"
+}
