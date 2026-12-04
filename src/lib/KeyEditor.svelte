@@ -1,14 +1,17 @@
 <script lang="ts">
   import { allKeycodes, composeWithMods, isModifierCode, keycodeFromEvent } from './keycodes';
-  import { build, defaultParam, isCurrent, search, tabs, type Button } from './palette';
+  import { applyKeycode, applyWrapper, isHighlighted, layerNumbers, parseWrapper, resolveTarget, withInner, type Target } from './inner';
+  import { build, defaultParam, search, tabs, type Button } from './palette';
 
   interface Props {
     current: string;
-    layerCount: number;
+    /** What the picker edits: the whole keycode or the inner argument of a wrapper key. */
+    target: Target;
+    ontarget: (t: Target) => void;
     /** Applies a keycode; resolves to an error message or ''. */
     onapply: (text: string) => Promise<string>;
   }
-  let { current, layerCount, onapply }: Props = $props();
+  let { current, target: wantedTarget, ontarget, onapply }: Props = $props();
 
   // Neutral start values: the effect below loads the real ones before first paint of any edit.
   let textValue = $state('');
@@ -16,7 +19,7 @@
   let error = $state('');
   let tabId = $state(tabs[0].id);
   let query = $state('');
-  // Parameters typed under the buttons; anything missing falls back to defaultParam().
+  // Text typed under the TD / Any buttons; anything missing falls back to defaultParam().
   let params = $state<Record<string, string>>({});
   let held: string[] = [];
   let sawKey = false;
@@ -36,25 +39,62 @@
 
   const paramOf = (b: Button) => params[b.id] ?? defaultParam(b, current);
 
-  /** Existing layers (plus the parameter itself, so an out-of-range value is not hidden). */
-  function layerOptions(b: Button): string[] {
-    const opts = Array.from({ length: Math.max(layerCount, 1) }, (_, i) => String(i));
-    const p = paramOf(b);
-    return /^\d+$/.test(p) && !opts.includes(String(Number(p))) ? [...opts, String(Number(p))] : opts;
-  }
+  const target = $derived(resolveTarget(wantedTarget, current));
+  const wrapper = $derived(parseWrapper(current));
+  // Inner layer number: the picker shows a row of layers instead of the tabs.
+  const layerRow = $derived(target === 'inner' && wrapper?.kind === 'layer' && !searching);
 
   async function apply(text: string) {
     error = await onapply(text);
   }
 
-  function press(b: Button) {
-    const r = build(b, b.kind === 'plain' ? '' : paramOf(b));
-    if (!r.ok) {
-      error = r.error;
-      return;
-    }
+  /** Applies text typed, captured or picked as a keycode: inner key when the target says so. */
+  function applyChosen(text: string) {
+    const r = applyKeycode(current, target, text);
+    if (!r.inner) ontarget('outer');
     textValue = r.text;
-    apply(r.text);
+    return apply(r.text);
+  }
+
+  /** Quick reset: replaces the whole keycode (also when the inner box was the target). */
+  function reset(code: string) {
+    ontarget('outer');
+    textValue = code;
+    return apply(code);
+  }
+
+  function setLayer(n: number) {
+    const text = withInner(current, String(n));
+    if (text) {
+      textValue = text;
+      apply(text);
+    }
+  }
+
+  function press(b: Button) {
+    if (b.kind === 'plain') {
+      applyChosen(b.code);
+    } else if (b.kind === 'wrap') {
+      const text = applyWrapper(b, current);
+      ontarget('outer');
+      textValue = text;
+      apply(text);
+    } else {
+      const r = build(b, paramOf(b));
+      if (!r.ok) {
+        error = r.error;
+        return;
+      }
+      ontarget('outer');
+      textValue = r.text;
+      apply(r.text);
+    }
+  }
+
+  function pickTab(id: string) {
+    tabId = id;
+    query = '';
+    if (target === 'inner' && wrapper?.kind === 'layer') ontarget('outer');
   }
 
   function startCapture() {
@@ -81,8 +121,7 @@
     capturing = false;
     const text = composeWithMods(held, kc);
     held = [];
-    textValue = text;
-    apply(text);
+    applyChosen(text);
   }
 
   function onkeyup(e: KeyboardEvent) {
@@ -93,10 +132,7 @@
       const kc = keycodeFromEvent(e.code);
       capturing = false;
       held = [];
-      if (kc) {
-        textValue = kc;
-        apply(kc);
-      }
+      if (kc) applyChosen(kc);
     } else {
       held = held.filter((c) => c !== e.code);
     }
@@ -107,32 +143,26 @@
 
 {#snippet keybtn(b: Button)}
   {#if b.kind === 'plain'}
-    <button class="pk" class:cur={isCurrent(b, current)} title={b.title} onclick={() => press(b)}>{b.label}</button>
+    <button class="pk" class:cur={isHighlighted(b, current, target)} title={b.title} onclick={() => press(b)}>{b.label}</button>
+  {:else if b.kind === 'wrap'}
+    <button class="pk wrap" class:cur={isHighlighted(b, current, target)} title={b.title} onclick={() => press(b)}>
+      <span class="wl">{b.label}</span>
+      <span class="dots" aria-hidden="true">...</span>
+    </button>
   {:else}
     <div class="pp" title={b.title}>
-      <button class="pk" class:cur={isCurrent(b, current)} onclick={() => press(b)}>{b.label}</button>
-      {#if b.input === 'layer'}
-        <select
-          class="pin"
-          aria-label="{b.label} layer"
-          value={paramOf(b)}
-          onchange={(e) => (params[b.id] = e.currentTarget.value)}
-        >
-          {#each layerOptions(b) as n}<option value={n} selected={n === String(Number(paramOf(b)))}>{n}</option>{/each}
-        </select>
-      {:else}
-        <input
-          class="pin"
-          aria-label="{b.label} parameter"
-          placeholder={b.hint}
-          spellcheck="false"
-          value={paramOf(b)}
-          oninput={(e) => (params[b.id] = e.currentTarget.value)}
-          onkeydown={(e) => {
-            if (e.key === 'Enter' && !capturing) press(b);
-          }}
-        />
-      {/if}
+      <button class="pk" class:cur={isHighlighted(b, current, target)} onclick={() => press(b)}>{b.label}</button>
+      <input
+        class="pin"
+        aria-label="{b.label} parameter"
+        placeholder={b.hint}
+        spellcheck="false"
+        value={paramOf(b)}
+        oninput={(e) => (params[b.id] = e.currentTarget.value)}
+        onkeydown={(e) => {
+          if (e.key === 'Enter' && !capturing) press(b);
+        }}
+      />
     </div>
   {/if}
 {/snippet}
@@ -146,25 +176,36 @@
       bind:value={textValue}
       spellcheck="false"
       onkeydown={(e) => {
-        if (e.key === 'Enter' && !capturing) apply(textValue);
+        if (e.key === 'Enter' && !capturing) applyChosen(textValue);
       }}
     />
     <datalist id="kc-list">{#each allCodes as c}<option value={c}></option>{/each}</datalist>
-    <button class="primary" onclick={() => apply(textValue)}>Apply</button>
+    <button class="primary" onclick={() => applyChosen(textValue)}>Apply</button>
     <button class:rec={capturing} onclick={startCapture}>
       {capturing ? '● Press a key… (click to cancel)' : '⌨ Press a key'}
     </button>
+    <button class="reset" title="KC_NO: no key (ignore this key)" onclick={() => reset('KC_NO')}>N/A</button>
+    <button class="reset" title="KC_TRNS: transparent (use the next lowest non-transparent key)" onclick={() => reset('KC_TRNS')}>▽</button>
     {#if error}<span class="err">{error}</span>{/if}
   </div>
 
   <div class="tabs">
     {#each tabs as t}
-      <button class:active={tabId === t.id && !searching} onclick={() => { tabId = t.id; query = ''; }}>{t.name}</button>
+      <button class:active={tabId === t.id && !searching} onclick={() => pickTab(t.id)}>{t.name}</button>
     {/each}
     <input class="search" placeholder="search" aria-label="Search keycodes" bind:value={query} />
   </div>
   <div class="palette">
-    {#if searching}
+    {#if layerRow && wrapper}
+      <div class="sec">
+        <h4>Layer for {wrapper.fn} — pick one, or click the key (outer part) to change the function</h4>
+        <div class="grid">
+          {#each layerNumbers as n}
+            <button class="pk lay" class:cur={wrapper.inner === String(n)} title="Layer {n}" onclick={() => setLayer(n)}>{n}</button>
+          {/each}
+        </div>
+      </div>
+    {:else if searching}
       {#each hits as h}
         <div class="sec">
           <h4>{h.tab}{h.section ? ` › ${h.section}` : ''}</h4>
@@ -193,17 +234,9 @@
   .editor { margin-top: 16px; max-width: 100%; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
   label { font-size: 13px; color: #bbb; display: inline-flex; gap: 6px; align-items: center; }
-  input, select, button {
+  input, button {
     font: inherit; background: #1d1d1d; color: #ddd; border: 1px solid #444; border-radius: 4px; padding: 5px 8px;
   }
-  /* WebKitGTK paints native selects with the light GTK theme: draw them ourselves. */
-  select {
-    appearance: none; -webkit-appearance: none; padding-right: 20px; color-scheme: dark;
-    background-image: linear-gradient(45deg, transparent 50%, #aaa 50%), linear-gradient(135deg, #aaa 50%, transparent 50%);
-    background-position: calc(100% - 11px) 55%, calc(100% - 7px) 55%;
-    background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;
-  }
-  select option { background: #1d1d1d; color: #ddd; }
   #kc { width: 260px; max-width: 100%; font-family: ui-monospace, monospace; }
   button { cursor: pointer; }
   button:hover { border-color: #4fc3f7; }
@@ -224,8 +257,14 @@
   .grid { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-start; }
   .pk { min-width: 44px; height: 38px; padding: 0 8px; white-space: nowrap; background: #0f1115; color: #e7e7e7; }
   .pk.cur { outline: 2px solid #f2c600; }
+  .pk.wrap { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 2px; height: 46px; padding: 4px 6px 4px; }
+  .wl { font-size: 13px; line-height: 1; }
+  .dots {
+    min-width: 28px; line-height: 10px; font-size: 11px; text-align: center; padding: 0 4px 4px;
+    border: 1px solid #555; border-radius: 3px; background: #1a1d23; color: #aaa;
+  }
+  .pk.lay { min-width: 38px; padding: 0; }
   .pp { display: flex; flex-direction: column; gap: 2px; width: 78px; }
   .pp .pk { height: 30px; width: 100%; min-width: 0; padding: 0 4px; }
   .pin { width: 100%; box-sizing: border-box; height: 22px; padding: 0 4px; font-size: 11px; font-family: ui-monospace, monospace; }
-  select.pin { padding-right: 16px; }
 </style>

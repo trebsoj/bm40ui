@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wrapperView, type Target } from './inner';
   import { describeKey } from './labels';
   import type { KeyGeom, KeySlot } from './api';
 
@@ -6,10 +7,13 @@
     geometry: KeyGeom[];
     keys: KeySlot[];
     selected: number | null;
-    onselect: (index: number) => void;
+    /** Edit target of the selected key: its outer part or the inner box of a wrapper key. */
+    target?: Target;
+    /** `inner` is true when the inner box was clicked. */
+    onselect: (index: number, inner?: boolean) => void;
     unit?: number;
   }
-  let { geometry, keys, selected, onselect, unit: maxUnit = 120 }: Props = $props();
+  let { geometry, keys, selected, target = 'outer', onselect, unit: maxUnit = 120 }: Props = $props();
 
   let avail = $state(0);
 
@@ -24,17 +28,29 @@
 <div class="fit" bind:clientWidth={avail}>
 <div class="board" style="width:{width + 16}px;height:{height + 16}px;--s:{unit / 60}">
   {#each geometry as g, i (i)}
-    {@const v = describeKey(keys[i]?.text ?? 'KC_NO')}
-    <button
+    {@const text = keys[i]?.text ?? 'KC_NO'}
+    {@const v = describeKey(text)}
+    {@const w = wrapperView(text)}
+    <div
       class="cap {v.kind}"
       class:selected={selected === i}
       style="left:{g.x * unit + 8}px;top:{g.y * unit + 8}px;width:{g.w * unit - gap}px;height:{g.h * unit - gap}px"
-      title={keys[i]?.text}
-      onclick={() => onselect(i)}
     >
-      {#if v.sub}<span class="sub">{v.sub}</span>{/if}
-      <span class="main" class:long={v.main.length > 4} class:glyph={v.main.length === 1 && !/[A-Za-z0-9]/.test(v.main)}>{v.main}</span>
-    </button>
+      <button class="hit" title={keys[i]?.text} aria-label={keys[i]?.text} onclick={() => onselect(i)}></button>
+      {#if w}
+        <span class="sub">{w.top}</span>
+        <button
+          class="inner"
+          class:target={selected === i && target === 'inner'}
+          title="Edit the inner {w.kind === 'layer' ? 'layer' : 'key'} of {keys[i]?.text}"
+          aria-label="Inner {w.kind === 'layer' ? 'layer' : 'key'}: {w.inner}"
+          onclick={() => onselect(i, true)}
+        >{w.inner}</button>
+      {:else}
+        {#if v.sub}<span class="sub">{v.sub}</span>{/if}
+        <span class="main" class:long={v.main.length > 4} class:glyph={v.main.length === 1 && !/[A-Za-z0-9]/.test(v.main)}>{v.main}</span>
+      {/if}
+    </div>
   {/each}
 </div>
 </div>
@@ -48,6 +64,16 @@
     border: 1px solid #1a2a55; background: #001244; color: #f2c600; font: inherit; padding: 2px;
   }
   .cap:hover { filter: brightness(1.4); }
+  /* The whole key is the click area; labels sit above it and let clicks through. */
+  .hit { position: absolute; inset: 0; border: 0; padding: 0; background: none; border-radius: inherit; cursor: pointer; }
+  .cap > span { position: relative; pointer-events: none; }
+  .inner {
+    position: relative; box-sizing: border-box; max-width: 100%; min-width: 55%;
+    font: inherit; font-size: calc(12px * var(--s)); line-height: 1; padding: calc(2px * var(--s)) calc(4px * var(--s));
+    background: rgba(0, 0, 0, 0.35); color: inherit; border: 1px solid currentColor; border-radius: 3px; cursor: pointer;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .inner.target { outline: 2px solid #43a047; outline-offset: 1px; }
   .cap.selected { outline: 2px solid #4fc3f7; outline-offset: 1px; filter: brightness(1.3); }
   .main { font-size: calc(18px * var(--s)); line-height: 1; }
   .main.long { font-size: calc(12px * var(--s)); }

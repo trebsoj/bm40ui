@@ -4,11 +4,14 @@
   import KeyEditor from '$lib/KeyEditor.svelte';
   import CodeEditor from '$lib/CodeEditor.svelte';
   import OutputPanel from '$lib/OutputPanel.svelte';
+  import { resolveTarget, type Target } from '$lib/inner';
   import { FILES, project } from '$lib/project.svelte';
   import { qmk } from '$lib/qmk.svelte';
 
   let layer = $state(0);
   let selected = $state<number | null>(null);
+  // What the picker edits on the selected key: the whole keycode or the inner part of a wrapper key.
+  let target = $state<Target>('outer');
   let tab = $state<string>('keymap.c');
   let mode = $state<'visual' | 'code'>('visual');
   let status = $state('');
@@ -28,6 +31,18 @@
   const used = $derived(layers.map((l) => l.keys.some((k) => k.text !== 'KC_TRNS' && k.text !== 'KC_NO')));
   const layerNums = Array.from({ length: 16 }, (_, i) => i);
   const current = $derived(layers[Math.min(layer, layers.length - 1)]);
+  const selectedText = $derived(selected !== null ? current?.keys[selected]?.text : undefined);
+  const activeTarget = $derived(resolveTarget(target, selectedText ?? ''));
+
+  // The inner target ends when the key stops being a wrapper (or nothing is selected).
+  $effect(() => {
+    if (activeTarget === 'outer') target = 'outer';
+  });
+
+  function select(i: number, inner = false) {
+    selected = i;
+    target = inner ? 'inner' : 'outer';
+  }
 
   async function save() {
     status = await project.save(tab);
@@ -110,16 +125,17 @@
             class:on={layer === n}
             class:used={used[n]}
             disabled={n >= layers.length}
-            onclick={() => { layer = n; selected = null; }}>{n}</button>
+            onclick={() => { layer = n; selected = null; target = 'outer'; }}>{n}</button>
         {/each}
       </div>
       <div>
-        <Keyboard geometry={project.geometry} keys={current.keys} {selected} onselect={(i) => (selected = i)} />
+        <Keyboard geometry={project.geometry} keys={current.keys} {selected} target={activeTarget} onselect={select} />
         <p class="count">{current.keys.length} Keys</p>
         {#if selected !== null && current.keys[selected]}
           <KeyEditor
             current={current.keys[selected].text}
-            layerCount={layers.length}
+            target={activeTarget}
+            ontarget={(t) => (target = t)}
             onapply={(text) => project.applyKey(layer, selected!, text)}
           />
         {:else}

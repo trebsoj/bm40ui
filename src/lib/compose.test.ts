@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkExpression, checkKeycodeArg, checkLayer, innerKey } from './compose';
+import { checkExpression, checkKeycodeArg } from './compose';
 import { composeWithMods, isModifierCode, keycodeFromEvent, lookup, modFn, tapFn } from './keycodes';
 
 describe('checkKeycodeArg', () => {
@@ -24,34 +24,6 @@ describe('checkExpression', () => {
     expect(checkExpression('')).toMatch(/empty/i);
     expect(checkExpression('MO(1')).toMatch(/parenthes/i);
     expect(checkExpression('a\nb')).toMatch(/one line/i);
-  });
-});
-
-describe('checkLayer', () => {
-  it('accepts non-negative integers', () => {
-    expect(checkLayer('0')).toBe('');
-    expect(checkLayer('15')).toBe('');
-    expect(checkLayer('')).toMatch(/layer/i);
-    expect(checkLayer('1.5')).toMatch(/layer/i);
-    expect(checkLayer('-2')).toMatch(/layer/i);
-  });
-});
-
-describe('innerKey', () => {
-  it('reads the key out of wrappers, Mod-Tap and LT', () => {
-    expect(innerKey('LCTL(KC_C)')).toBe('KC_C');
-    expect(innerKey('LCTL(LSFT(KC_C))')).toBe('KC_C');
-    expect(innerKey('C(S(KC_C))')).toBe('KC_C');
-    expect(innerKey('MEH(KC_X)')).toBe('KC_X');
-    expect(innerKey('LCTL_T(KC_GRV)')).toBe('KC_GRV');
-    expect(innerKey('CTL_T(KC_GRV)')).toBe('KC_GRV');
-    expect(innerKey('LT(11,KC_W)')).toBe('KC_W');
-  });
-  it('is undefined for anything that is not such a wrapper', () => {
-    expect(innerKey('KC_A')).toBeUndefined();
-    expect(innerKey('MO(2)')).toBeUndefined();
-    expect(innerKey('TD(TD_X)')).toBeUndefined();
-    expect(innerKey('LCTL(')).toBeUndefined();
   });
 });
 

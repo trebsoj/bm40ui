@@ -1,6 +1,6 @@
 // QMK-Configurator-like keycode picker: tabs of titled sections of buttons, how a button turns
 // into keycode text, which button matches the selected key, and the search filter.
-import { checkExpression, checkKeycodeArg, checkLayer, innerKey } from './compose';
+import { checkExpression, checkKeycodeArg } from './compose';
 import {
   ansiSections, appSections, isoSections, layerFns, lightingSections, modFn, modFns, oneShotMods,
   plainMods, quantumTop, specialActions, tapFn, type Keycode, type KeySection,
@@ -17,20 +17,34 @@ export interface PlainButton {
   aliases: string[];
 }
 
-/** Applies a keycode built from the button's function and the parameter typed under it. */
-export interface ParamButton {
-  kind: 'param';
+/**
+ * A function that wraps an inner argument (layer number or key): applying it keeps the selected
+ * key's inner value; the inner part is then edited on the key itself (see inner.ts).
+ */
+export interface WrapButton {
+  kind: 'wrap';
   id: string;
-  family: 'layer' | 'lt' | 'mod' | 'modtap' | 'td' | 'any';
-  fn: string; // MO, LT, LCTL, LCTL_T, TD ('' for Any)
+  family: 'layer' | 'lt' | 'mod' | 'modtap';
+  fn: string; // MO, LT, LCTL, LCTL_T
   layer?: number; // LT n: the fixed layer
-  input: 'layer' | 'keycode' | 'text'; // kind of parameter box shown under the label
-  hint: string; // placeholder of the parameter box
   label: string;
   title: string;
 }
 
-export type Button = PlainButton | ParamButton;
+/** Applies a keycode built from the button's function and the text typed under it (TD, Any). */
+export interface ParamButton {
+  kind: 'param';
+  id: string;
+  family: 'td' | 'any';
+  fn: string; // TD ('' for Any)
+  hint: string; // placeholder of the text box
+  label: string;
+  title: string;
+}
+
+export type Button = PlainButton | WrapButton | ParamButton;
+/** Buttons whose keycode is built from a typed parameter. */
+export type Buildable = PlainButton | ParamButton;
 
 export interface Section {
   name: string; // '' = untitled
@@ -70,47 +84,39 @@ const layerFnInfo: Record<string, string> = {
   OSL: 'Switch to layer for one keypress',
 };
 
-const layerButtons: ParamButton[] = layerFns.map((fn) => ({
-  kind: 'param',
+const layerButtons: WrapButton[] = layerFns.map((fn) => ({
+  kind: 'wrap',
   id: fn,
   family: 'layer',
   fn,
-  input: 'layer',
-  hint: 'layer',
   label: fn,
   title: `${fn}(layer) — ${layerFnInfo[fn]}`,
 }));
 
-const ltButtons: ParamButton[] = Array.from({ length: 16 }, (_, n) => ({
-  kind: 'param',
+const ltButtons: WrapButton[] = Array.from({ length: 16 }, (_, n) => ({
+  kind: 'wrap',
   id: `LT${n}`,
   family: 'lt',
   fn: 'LT',
   layer: n,
-  input: 'keycode',
-  hint: 'kc',
   label: `LT ${n}`,
   title: `LT(${n}, kc) — Turn on layer ${n} when held, kc when tapped`,
 }));
 
-const wrapperButtons: ParamButton[] = modFns.map((m) => ({
-  kind: 'param',
+const wrapperButtons: WrapButton[] = modFns.map((m) => ({
+  kind: 'wrap',
   id: m.fn,
   family: 'mod',
   fn: m.fn,
-  input: 'keycode',
-  hint: 'kc',
   label: m.label,
   title: `${m.fn}(kc) — Hold ${m.held} and press kc`,
 }));
 
-const modTapButtons: ParamButton[] = modFns.map((m) => ({
-  kind: 'param',
+const modTapButtons: WrapButton[] = modFns.map((m) => ({
+  kind: 'wrap',
   id: `${m.fn}_T`,
   family: 'modtap',
   fn: `${m.fn}_T`,
-  input: 'keycode',
-  hint: 'kc',
   label: `${m.label}_T`,
   title: `${m.fn}_T(kc) — ${m.held} when held, kc when tapped`,
 }));
@@ -120,7 +126,6 @@ const tdButton: ParamButton = {
   id: 'TD',
   family: 'td',
   fn: 'TD',
-  input: 'text',
   hint: 'name',
   label: 'TD',
   title: 'TD(name) — Tap dance: the action defined for name in your keymap',
@@ -131,7 +136,6 @@ const anyButton: ParamButton = {
   id: 'ANY',
   family: 'any',
   fn: '',
-  input: 'text',
   hint: '...',
   label: 'Any',
   title: 'Any — Apply the text you type under the button as it is',
@@ -167,34 +171,18 @@ export const tabs: Tab[] = [
   { id: 'app', name: 'App, Media and Mouse', sections: fromSections(appSections) },
 ];
 
-/** The keycode text a button applies with the given parameter, or why it cannot. */
-export function build(b: Button, param: string): Built {
+/** The keycode text a button applies with the given typed parameter, or why it cannot. */
+export function build(b: Buildable, param: string): Built {
   if (b.kind === 'plain') return { ok: true, text: b.code };
   const p = param.trim();
   const fail = (error: string): Built => ({ ok: false, error });
-  switch (b.family) {
-    case 'layer': {
-      const e = checkLayer(p);
-      return e ? fail(e) : { ok: true, text: `${b.fn}(${Number(p)})` };
-    }
-    case 'any': {
-      const e = checkExpression(p);
-      return e ? fail(e) : { ok: true, text: p };
-    }
-    case 'td': {
-      if (!p) return fail('The tap dance name is empty.');
-      const e = checkKeycodeArg(p);
-      return e ? fail(e) : { ok: true, text: `TD(${p})` };
-    }
-    case 'lt': {
-      const e = checkKeycodeArg(p);
-      return e ? fail(e) : { ok: true, text: `LT(${b.layer},${p})` };
-    }
-    default: {
-      const e = checkKeycodeArg(p);
-      return e ? fail(e) : { ok: true, text: `${b.fn}(${p})` };
-    }
+  if (b.family === 'any') {
+    const e = checkExpression(p);
+    return e ? fail(e) : { ok: true, text: p };
   }
+  if (!p) return fail('The tap dance name is empty.');
+  const e = checkKeycodeArg(p);
+  return e ? fail(e) : { ok: true, text: `TD(${p})` };
 }
 
 // ------------------------------------------------------------------------ highlight and defaults
@@ -223,24 +211,11 @@ export function isCurrent(b: Button, current: string): boolean {
   }
 }
 
-const isLayerNumber = (s: string) => /^\d+$/.test(s);
-
-/** The parameter a button starts with for the selected key. */
+/** The text a TD / Any button starts with for the selected key. */
 export function defaultParam(b: Button, current: string): string {
-  if (b.kind === 'plain') return '';
+  if (b.kind !== 'param' || b.family !== 'td') return '';
   const call = splitCall(current);
-  switch (b.family) {
-    case 'layer':
-      if (call && layerFns.includes(call.name) && call.args.length === 1 && isLayerNumber(call.args[0])) return call.args[0];
-      if (call && call.name === 'LT' && call.args.length === 2 && isLayerNumber(call.args[0])) return call.args[0];
-      return '0';
-    case 'td':
-      return call && call.name === 'TD' && call.args.length === 1 ? call.args[0] : '';
-    case 'any':
-      return '';
-    default:
-      return innerKey(current) ?? 'KC_NO';
-  }
+  return call && call.name === 'TD' && call.args.length === 1 ? call.args[0] : '';
 }
 
 // ------------------------------------------------------------------------------------- search

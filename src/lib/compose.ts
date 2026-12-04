@@ -1,6 +1,4 @@
-// Checks on, and reading of, keycode text typed into the palette parameters.
-import { splitCall } from './labels';
-import { modFn, tapFn } from './keycodes';
+// Checks on keycode text typed into the palette parameters (TD, Any) or used as an inner key.
 
 /** Paren balance / top-level commas of a one-line expression: error text or ''. */
 function structure(text: string, allowTopComma: boolean): string {
@@ -29,27 +27,4 @@ export function checkKeycodeArg(text: string): string {
   if (!t) return 'The keycode parameter is empty.';
   if (/[\r\n]/.test(t)) return 'The keycode must be on one line.';
   return structure(t, false);
-}
-
-/** Error text for a layer number, or ''. */
-export function checkLayer(text: string): string {
-  return /^\d+$/.test(text.trim()) ? '' : 'The layer must be a non-negative number.';
-}
-
-/**
- * The key inside a wrapper: LCTL(LSFT(KC_C)) -> KC_C, LCTL_T(KC_A) -> KC_A, LT(3,KC_W) -> KC_W.
- * Undefined when the text is not such a wrapper.
- */
-export function innerKey(text: string): string | undefined {
-  const call = splitCall(text);
-  if (!call) return undefined;
-  if (call.name === 'LT' && call.args.length === 2) return call.args[1];
-  if (tapFn(call.name) && call.args.length === 1) return call.args[0];
-  if (!modFn(call.name) || call.args.length !== 1) return undefined;
-  let inner = call.args[0];
-  for (;;) {
-    const c = splitCall(inner);
-    if (!c || c.args.length !== 1 || !modFn(c.name)) return inner;
-    inner = c.args[0];
-  }
 }

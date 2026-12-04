@@ -7,11 +7,13 @@ BM40 RGB keyboard, like the QMK Configurator but on your local firmware repo.
   keycode (`KEY:` box), pressing the physical key (`⌨ Press a key`), or picking it from a
   QMK-Configurator-like picker with the tabs *ANSI*, *ISO/JIS*, *Quantum*, *Lighting* and
   *App, Media and Mouse* plus a search box. Clicking a button applies it to the selected key;
-  buttons with a `...` box (layer functions `MO`/`TG`/`TO`/`TT`/`DF`/`PDF`/`OSL`, `LT n`,
-  modifier combos such as `LCtl`, Mod-Tap such as `LCtl_T`, `TD`, and `Any`) use the value typed
-  under them. The button matching the key's current keycode is highlighted. A Code view edits
-  the raw file. Edits only touch keycode tokens, so comments, formatting, combos and tap
-  dances are preserved.
+  keys that wrap another key or a layer (`MO`/`TG`/`TO`/`TT`/`DF`/`PDF`/`OSL`, `LT n`, modifier
+  combos such as `LSA`, Mod-Tap such as `LCtl_T`) have a `...` box and, once applied, show a small
+  inner box on the key: click it (green outline) and then pick the inner key (or a layer 0-15)
+  in the picker; click the outer part of the key to change the function. `TD` and `Any` use the
+  text typed under them. The button matching the key's current keycode (or its inner key) is
+  highlighted. A Code view edits the raw file. Edits only touch keycode tokens, so comments,
+  formatting, combos and tap dances are preserved.
 - **rules.mk** and **config.h** tabs: text editors.
 - **Compile** / **Flash** buttons with a live output panel (see below).
 

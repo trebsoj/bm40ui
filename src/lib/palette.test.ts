@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { build, defaultParam, isCurrent, search, tabs, type Button } from './palette';
+import { build, defaultParam, isCurrent, search, tabs, type Button, type Buildable } from './palette';
 
 const tab = (name: string) => tabs.find((t) => t.name === name)!;
 const section = (t: string, s: string) => tab(t).sections.find((x) => x.name === s)!;
@@ -12,12 +12,12 @@ const byId = (id: string): Button => {
 const plainCodes = (t: string, s: string) =>
   section(t, s).buttons.map((b) => (b.kind === 'plain' ? b.code : `<${b.id}>`));
 const ok = (b: Button, p = '') => {
-  const r = build(b, p);
+  const r = build(b as Buildable, p);
   if (!r.ok) throw new Error(r.error);
   return r.text;
 };
 const err = (b: Button, p = '') => {
-  const r = build(b, p);
+  const r = build(b as Buildable, p);
   return r.ok ? '' : r.error;
 };
 
@@ -161,38 +161,6 @@ describe('build', () => {
     expect(ok(byId('KC_A'))).toBe('KC_A');
     expect(ok(byId('OSM(MOD_LCTL)'))).toBe('OSM(MOD_LCTL)');
   });
-  it('builds layer functions from a layer number', () => {
-    expect(ok(byId('MO'), '3')).toBe('MO(3)');
-    expect(ok(byId('TG'), ' 12 ')).toBe('TG(12)');
-    expect(ok(byId('PDF'), '0')).toBe('PDF(0)');
-    expect(ok(byId('OSL'), '2')).toBe('OSL(2)');
-    expect(err(byId('MO'), '')).toMatch(/layer/i);
-    expect(err(byId('MO'), 'x')).toMatch(/layer/i);
-    expect(err(byId('MO'), '-1')).toMatch(/layer/i);
-  });
-  it('builds LT n with a keycode parameter', () => {
-    const lt = all.find((b) => b.kind === 'param' && b.label === 'LT 3')!;
-    expect(ok(lt, 'KC_A')).toBe('LT(3,KC_A)');
-    expect(ok(all.find((b) => b.label === 'LT 15')!, ' KC_SPC ')).toBe('LT(15,KC_SPC)');
-  });
-  it('builds modifier combos and Mod-Tap keys', () => {
-    expect(ok(byId('LCTL'), 'KC_C')).toBe('LCTL(KC_C)');
-    expect(ok(byId('LCSG'), 'KC_D')).toBe('LCSG(KC_D)');
-    expect(ok(byId('LCTL_T'), 'KC_A')).toBe('LCTL_T(KC_A)');
-    expect(ok(byId('RSAG_T'), 'KC_ESC')).toBe('RSAG_T(KC_ESC)');
-    expect(ok(byId('MEH'), 'KC_X')).toBe('MEH(KC_X)');
-    expect(ok(byId('HYPR_T'), 'KC_X')).toBe('HYPR_T(KC_X)');
-    expect(ok(byId('LCTL'), 'LSFT(KC_C)')).toBe('LCTL(LSFT(KC_C))');
-  });
-  it('rejects empty, unbalanced or multi-argument keycode parameters', () => {
-    expect(err(byId('LCTL'), '')).toMatch(/empty|keycode/i);
-    expect(err(byId('LCTL'), '   ')).toMatch(/empty|keycode/i);
-    expect(err(byId('LCTL'), 'LSFT(KC_C')).toMatch(/parenthes/i);
-    expect(err(byId('LCTL'), 'KC_C)')).toMatch(/parenthes/i);
-    expect(err(byId('LCTL_T'), 'KC_A,KC_B')).toMatch(/single/i);
-    expect(err(all.find((b) => b.label === 'LT 1')!, '')).toMatch(/empty|keycode/i);
-    expect(ok(byId('LCTL_T'), 'LT(1,KC_A)')).toBe('LCTL_T(LT(1,KC_A))');
-  });
   it('builds TD(name) and Any verbatim', () => {
     expect(ok(byId('TD'), 'TD_WIN_FULL')).toBe('TD(TD_WIN_FULL)');
     expect(err(byId('TD'), '')).toMatch(/empty|name/i);
@@ -248,31 +216,27 @@ describe('isCurrent (highlight)', () => {
 });
 
 describe('defaultParam', () => {
-  const lt1 = () => all.find((b) => b.label === 'LT 1')!;
-  it('layer functions default to the current layer number, else 0', () => {
-    expect(defaultParam(byId('MO'), 'KC_A')).toBe('0');
-    expect(defaultParam(byId('TG'), 'MO(4)')).toBe('4');
-    expect(defaultParam(byId('MO'), 'OSL(7)')).toBe('7');
-    expect(defaultParam(byId('MO'), 'LT(5,KC_A)')).toBe('5');
-    expect(defaultParam(byId('MO'), 'MO(x)')).toBe('0');
-  });
-  it('LT n defaults to the inner key of an LT, else KC_NO', () => {
-    expect(defaultParam(lt1(), 'KC_A')).toBe('KC_NO');
-    expect(defaultParam(lt1(), 'LT(3,KC_W)')).toBe('KC_W');
-    expect(defaultParam(lt1(), 'LCTL_T(KC_Q)')).toBe('KC_Q');
-  });
-  it('modifier combos and Mod-Tap default to the inner key of a wrapper, else KC_NO', () => {
-    expect(defaultParam(byId('LCTL'), 'KC_A')).toBe('KC_NO');
-    expect(defaultParam(byId('LCTL'), 'KC_TRNS')).toBe('KC_NO');
-    expect(defaultParam(byId('LSFT'), 'LCTL(KC_C)')).toBe('KC_C');
-    expect(defaultParam(byId('LSFT'), 'LCTL(LSFT(KC_C))')).toBe('KC_C');
-    expect(defaultParam(byId('RALT_T'), 'LGUI_T(KC_SCLN)')).toBe('KC_SCLN');
-    expect(defaultParam(byId('MEH'), 'LT(2,KC_B)')).toBe('KC_B');
-  });
-  it('TD and Any', () => {
+  it('TD starts with the name of the current TD, Any and others with nothing', () => {
     expect(defaultParam(byId('TD'), 'TD(TD_A)')).toBe('TD_A');
     expect(defaultParam(byId('TD'), 'KC_A')).toBe('');
     expect(defaultParam(byId('ANY'), 'KC_A')).toBe('');
+    expect(defaultParam(byId('KC_A'), 'KC_A')).toBe('');
+    expect(defaultParam(byId('MO'), 'MO(3)')).toBe('');
+  });
+});
+
+describe('wrapper buttons have no typed parameter', () => {
+  it('layer functions, LT n, modifier combos and Mod-Tap are wrap buttons', () => {
+    const wraps = all.filter((b) => b.kind === 'wrap');
+    expect(wraps.length).toBe(7 + 16 + 28 * 2);
+    expect(wraps.every((b) => !('input' in b) && !('hint' in b))).toBe(true);
+    expect(byId('MO')).toMatchObject({ kind: 'wrap', family: 'layer', fn: 'MO' });
+    expect(byId('LT3')).toMatchObject({ kind: 'wrap', family: 'lt', fn: 'LT', layer: 3 });
+    expect(byId('LSA')).toMatchObject({ kind: 'wrap', family: 'mod', fn: 'LSA' });
+    expect(byId('LCTL_T')).toMatchObject({ kind: 'wrap', family: 'modtap', fn: 'LCTL_T' });
+  });
+  it('only TD and Any keep a text box', () => {
+    expect(all.filter((b) => b.kind === 'param').map((b) => b.id)).toEqual(['ANY', 'TD']);
   });
 });
 
