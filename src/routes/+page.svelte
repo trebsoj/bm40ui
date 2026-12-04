@@ -65,19 +65,20 @@
     <span class="status">{status}</span>
     <button disabled={!project.dirty(tab)} onclick={save}>Save</button>
     <span class="sep"></span>
-    {#if confirmFlash && !qmk.running}
-      <span class="warn">Flash keyboard? It must be in DFU/bootloader mode.</span>
-      <button class="danger" data-action="flash-yes" onclick={flash}>Yes</button>
-      <button data-action="flash-no" onclick={() => (confirmFlash = false)}>Cancel</button>
-    {:else}
-      <button data-action="compile" disabled={!project.loaded || qmk.running} onclick={() => qmk.run('compile')}>Compile</button>
-      <button data-action="flash" disabled={!project.loaded || qmk.running} onclick={() => (confirmFlash = true)}>Flash</button>
-      {#if qmk.running}
-        <button class="danger" data-action="cancel-job" onclick={() => qmk.cancel()}>Cancel</button>
-      {/if}
+    <button data-action="compile" disabled={!project.loaded || qmk.running || confirmFlash} onclick={() => qmk.run('compile')}>Compile</button>
+    <button data-action="flash" disabled={!project.loaded || qmk.running || confirmFlash} onclick={() => (confirmFlash = true)}>Flash</button>
+    {#if qmk.running}
+      <button class="danger" data-action="cancel-job" onclick={() => qmk.cancel()}>Cancel</button>
     {/if}
   </div>
 </header>
+{#if confirmFlash && !qmk.running}
+  <div class="confirm" role="alertdialog" aria-label="Confirm flash">
+    <span class="warn">Flash keyboard? It must be in DFU/bootloader mode.</span>
+    <button class="danger" data-action="flash-yes" onclick={flash}>Yes</button>
+    <button data-action="flash-no" onclick={() => (confirmFlash = false)}>Cancel</button>
+  </div>
+{/if}
 
 <main class:full={project.loaded && (tab !== 'keymap.c' || mode === 'code')}>
   {#if project.needsSetup}
@@ -152,6 +153,9 @@
   .sep { width: 1px; height: 22px; background: #444; }
   .warn { color: #ffb300; font-size: 13px; }
   .actions button.danger { background: #c62828; }
+  .confirm { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 10px; background: #2a2412; border-bottom: 1px solid #5a4a10; padding: 6px 12px; }
+  .confirm button { font: inherit; background: #1565c0; color: #fff; border: 0; border-radius: 4px; padding: 5px 14px; cursor: pointer; }
+  .confirm button.danger { background: #c62828; }
   header { flex-wrap: wrap; }
   .app { display: flex; flex-direction: column; height: 100vh; }
   header { flex: none; }
