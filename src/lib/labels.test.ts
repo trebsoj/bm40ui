@@ -40,6 +40,28 @@ describe('describeKey', () => {
     expect(describeKey('LCA(KC_DEL)')).toMatchObject({ main: 'Ctrl+Alt+Del', kind: 'chord' });
     expect(describeKey('HYPR(KC_P1)')).toMatchObject({ main: 'Hyper+P1', kind: 'chord' });
   });
+  it('every modifier wrapper, alias and Mod-Tap variant is described', () => {
+    expect(describeKey('LCS(KC_A)')).toMatchObject({ main: 'Ctrl+Shift+A', kind: 'chord' });
+    expect(describeKey('RCSG(KC_A)')).toMatchObject({ main: 'R Ctrl+R Shift+R GUI+A', kind: 'chord' });
+    expect(describeKey('C(KC_C)')).toMatchObject({ main: 'Ctrl+C', kind: 'chord' });
+    expect(describeKey('MEH(KC_X)')).toMatchObject({ main: 'Ctrl+Shift+Alt+X', kind: 'chord' });
+    expect(describeKey('LCA_T(KC_ESC)')).toMatchObject({ main: 'Esc', sub: 'Ctrl+Alt', kind: 'modtap' });
+    expect(describeKey('HYPR_T(KC_SPC)')).toMatchObject({ main: 'Space', sub: 'Hyper', kind: 'modtap' });
+    expect(describeKey('CTL_T(KC_A)')).toMatchObject({ main: 'A', sub: 'Ctrl', kind: 'modtap' });
+  });
+  it('PDF is a layer key and OSM shows its modifiers', () => {
+    expect(describeKey('PDF(2)')).toMatchObject({ main: 'PDF', sub: '2', kind: 'layer', targetLayer: 2 });
+    expect(describeKey('OSM(MOD_LCTL)')).toMatchObject({ main: 'Ctrl', sub: 'OS', kind: 'modtap' });
+    expect(describeKey('OSM(MOD_LCTL | MOD_LSFT)')).toMatchObject({ main: 'Ctrl+Shift', sub: 'OS' });
+    expect(describeKey('OSM(MOD_HYPR)')).toMatchObject({ main: 'Hyper', sub: 'OS' });
+    expect(describeKey('OSM(whatever)')).toMatchObject({ main: 'OSM(whatever)', kind: 'other' });
+  });
+  it('aliases and short labels come from the catalog', () => {
+    expect(describeKey('KC_ENTER')).toMatchObject({ main: 'Enter', kind: 'basic' });
+    expect(describeKey('RGB_TOG')).toMatchObject({ main: 'RGB', kind: 'basic' });
+    expect(describeKey('KC_MS_U')).toMatchObject({ main: 'M↑', kind: 'basic' });
+    expect(describeKey('EE_CLR').main.length).toBeLessThanOrEqual(6);
+  });
   it('tap dance shows its name', () => {
     expect(describeKey('TD(TD_PSCR_CAPS)')).toMatchObject({ main: 'TD', sub: 'PSCR_CAPS', kind: 'tapdance' });
   });

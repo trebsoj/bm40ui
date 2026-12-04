@@ -1,72 +1,55 @@
+// Checks on, and reading of, keycode text typed into the palette parameters.
 import { splitCall } from './labels';
+import { modFn, tapFn } from './keycodes';
 
-export type Kind = 'basic' | 'lt' | 'modtap' | 'chord' | 'layerfn' | 'td' | 'raw';
-
-export interface Draft {
-  kind: Kind;
-  base: string; // tap / inner keycode, e.g. KC_A
-  layer: number;
-  layerFn: string; // MO, TG, TO, TT, OSL, DF
-  mod: string; // LCTL, ... for mod-tap
-  mods: string[]; // wrappers for a chord, outermost first
-  td: string;
-  raw: string;
-}
-
-export const layerFns = ['MO', 'TG', 'TO', 'TT', 'OSL', 'DF'];
-export const mods = ['LCTL', 'LSFT', 'LALT', 'LGUI', 'RCTL', 'RSFT', 'RALT', 'RGUI'];
-
-export function emptyDraft(): Draft {
-  return { kind: 'basic', base: 'KC_A', layer: 0, layerFn: 'MO', mod: 'LCTL', mods: [], td: '', raw: '' };
-}
-
-export function compose(d: Draft): string {
-  switch (d.kind) {
-    case 'basic':
-      return d.base;
-    case 'lt':
-      return `LT(${d.layer},${d.base})`;
-    case 'modtap':
-      return `${d.mod}_T(${d.base})`;
-    case 'chord':
-      return d.mods.reduceRight((inner, m) => `${m}(${inner})`, d.base);
-    case 'layerfn':
-      return `${d.layerFn}(${d.layer})`;
-    case 'td':
-      return `TD(${d.td})`;
-    case 'raw':
-      return d.raw.trim();
+/** Paren balance / top-level commas of a one-line expression: error text or ''. */
+function structure(text: string, allowTopComma: boolean): string {
+  let depth = 0;
+  for (const c of text) {
+    if (c === '(') depth++;
+    else if (c === ')') {
+      depth--;
+      if (depth < 0) return 'Unbalanced parentheses.';
+    } else if (c === ',' && depth === 0 && !allowTopComma) return 'The parameter must be a single keycode (no top-level comma).';
   }
+  return depth === 0 ? '' : 'Unbalanced parentheses.';
 }
 
-/** Reads an existing keycode into a draft so the composer can edit it. */
-export function draftFrom(text: string): Draft {
+/** Error text for a free expression (the `Any` box), or ''. The backend validates the rest. */
+export function checkExpression(text: string): string {
   const t = text.trim();
-  const d = { ...emptyDraft(), raw: t };
-  const call = splitCall(t);
-  if (!call) return { ...d, kind: 'basic', base: t };
-  const { name, args } = call;
-  const num = (s: string) => (/^\d+$/.test(s) ? Number(s) : undefined);
+  if (!t) return 'The keycode is empty.';
+  if (/[\r\n]/.test(t)) return 'The keycode must be on one line.';
+  return structure(t, true);
+}
 
-  if (name === 'LT' && args.length === 2 && num(args[0]) !== undefined) {
-    return { ...d, kind: 'lt', layer: num(args[0])!, base: args[1] };
+/** Error text for a keycode used as an argument of another keycode, e.g. LT(1,<here>), or ''. */
+export function checkKeycodeArg(text: string): string {
+  const t = text.trim();
+  if (!t) return 'The keycode parameter is empty.';
+  if (/[\r\n]/.test(t)) return 'The keycode must be on one line.';
+  return structure(t, false);
+}
+
+/** Error text for a layer number, or ''. */
+export function checkLayer(text: string): string {
+  return /^\d+$/.test(text.trim()) ? '' : 'The layer must be a non-negative number.';
+}
+
+/**
+ * The key inside a wrapper: LCTL(LSFT(KC_C)) -> KC_C, LCTL_T(KC_A) -> KC_A, LT(3,KC_W) -> KC_W.
+ * Undefined when the text is not such a wrapper.
+ */
+export function innerKey(text: string): string | undefined {
+  const call = splitCall(text);
+  if (!call) return undefined;
+  if (call.name === 'LT' && call.args.length === 2) return call.args[1];
+  if (tapFn(call.name) && call.args.length === 1) return call.args[0];
+  if (!modFn(call.name) || call.args.length !== 1) return undefined;
+  let inner = call.args[0];
+  for (;;) {
+    const c = splitCall(inner);
+    if (!c || c.args.length !== 1 || !modFn(c.name)) return inner;
+    inner = c.args[0];
   }
-  const tap = /^([LR](?:CTL|SFT|ALT|GUI))_T$/.exec(name);
-  if (tap && args.length === 1) return { ...d, kind: 'modtap', mod: tap[1], base: args[0] };
-  if (layerFns.includes(name) && args.length === 1 && num(args[0]) !== undefined) {
-    return { ...d, kind: 'layerfn', layerFn: name, layer: num(args[0])! };
-  }
-  if (name === 'TD' && args.length === 1) return { ...d, kind: 'td', td: args[0] };
-  if (mods.includes(name)) {
-    const wrappers: string[] = [];
-    let inner = t;
-    for (;;) {
-      const c = splitCall(inner);
-      if (!c || c.args.length !== 1 || !mods.includes(c.name)) break;
-      wrappers.push(c.name);
-      inner = c.args[0];
-    }
-    return { ...d, kind: 'chord', mods: wrappers, base: inner };
-  }
-  return { ...d, kind: 'raw' };
 }

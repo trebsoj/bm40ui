@@ -1,37 +1,70 @@
 import { describe, expect, it } from 'vitest';
-import { compose, draftFrom, type Draft } from './compose';
-import { composeWithMods, isModifierCode, keycodeFromEvent, lookup } from './keycodes';
+import { checkExpression, checkKeycodeArg, checkLayer, innerKey } from './compose';
+import { composeWithMods, isModifierCode, keycodeFromEvent, lookup, modFn, tapFn } from './keycodes';
 
-const base: Draft = { kind: 'basic', base: 'KC_A', layer: 0, layerFn: 'MO', mod: 'LCTL', mods: [], td: '', raw: '' };
-
-describe('compose', () => {
-  it('builds each keycode kind', () => {
-    expect(compose({ ...base })).toBe('KC_A');
-    expect(compose({ ...base, kind: 'lt', layer: 12, base: 'KC_Z' })).toBe('LT(12,KC_Z)');
-    expect(compose({ ...base, kind: 'modtap', mod: 'RALT', base: 'KC_L' })).toBe('RALT_T(KC_L)');
-    expect(compose({ ...base, kind: 'chord', mods: ['LCTL', 'LSFT'], base: 'KC_C' })).toBe('LCTL(LSFT(KC_C))');
-    expect(compose({ ...base, kind: 'chord', mods: [], base: 'KC_C' })).toBe('KC_C');
-    expect(compose({ ...base, kind: 'layerfn', layerFn: 'TG', layer: 3 })).toBe('TG(3)');
-    expect(compose({ ...base, kind: 'td', td: 'TD_PSCR_CAPS' })).toBe('TD(TD_PSCR_CAPS)');
-    expect(compose({ ...base, kind: 'raw', raw: ' MY(1) ' })).toBe('MY(1)');
+describe('checkKeycodeArg', () => {
+  it('accepts a single keycode expression', () => {
+    expect(checkKeycodeArg('KC_A')).toBe('');
+    expect(checkKeycodeArg('LSFT(KC_C)')).toBe('');
+    expect(checkKeycodeArg('LT(1,KC_A)')).toBe('');
+  });
+  it('rejects empty, multiline, unbalanced and multi-argument text', () => {
+    expect(checkKeycodeArg('')).toMatch(/empty/i);
+    expect(checkKeycodeArg('  ')).toMatch(/empty/i);
+    expect(checkKeycodeArg('KC_A\nKC_B')).toMatch(/one line/i);
+    expect(checkKeycodeArg('LSFT(KC_C')).toMatch(/parenthes/i);
+    expect(checkKeycodeArg('KC_C)')).toMatch(/parenthes/i);
+    expect(checkKeycodeArg('KC_A,KC_B')).toMatch(/single/i);
   });
 });
 
-describe('draftFrom', () => {
-  it('round-trips the keycodes used in the real keymap', () => {
-    for (const t of [
-      'KC_ESC', 'LT(11,KC_W)', 'LCTL_T(KC_GRV)', 'RGUI_T(KC_SCLN)', 'LCTL(KC_C)',
-      'LCTL(LSFT(KC_TAB))', 'MO(4)', 'TG(3)', 'TD(TD_WIN_FULL)', 'LCA(KC_DEL)', 'HYPR(KC_P1)', 'KC_TRNS',
-    ]) {
-      expect(compose(draftFrom(t)), t).toBe(t);
-    }
+describe('checkExpression', () => {
+  it('only rejects empty, multiline and unbalanced text', () => {
+    expect(checkExpression('MY_MACRO(1)')).toBe('');
+    expect(checkExpression('')).toMatch(/empty/i);
+    expect(checkExpression('MO(1')).toMatch(/parenthes/i);
+    expect(checkExpression('a\nb')).toMatch(/one line/i);
   });
-  it('picks the matching kind', () => {
-    expect(draftFrom('LT(11,KC_W)')).toMatchObject({ kind: 'lt', layer: 11, base: 'KC_W' });
-    expect(draftFrom('LGUI_T(KC_A)')).toMatchObject({ kind: 'modtap', mod: 'LGUI', base: 'KC_A' });
-    expect(draftFrom('LCTL(LSFT(KC_C))')).toMatchObject({ kind: 'chord', mods: ['LCTL', 'LSFT'], base: 'KC_C' });
-    expect(draftFrom('MO(7)')).toMatchObject({ kind: 'layerfn', layerFn: 'MO', layer: 7 });
-    expect(draftFrom('LCA(KC_DEL)').kind).toBe('raw');
+});
+
+describe('checkLayer', () => {
+  it('accepts non-negative integers', () => {
+    expect(checkLayer('0')).toBe('');
+    expect(checkLayer('15')).toBe('');
+    expect(checkLayer('')).toMatch(/layer/i);
+    expect(checkLayer('1.5')).toMatch(/layer/i);
+    expect(checkLayer('-2')).toMatch(/layer/i);
+  });
+});
+
+describe('innerKey', () => {
+  it('reads the key out of wrappers, Mod-Tap and LT', () => {
+    expect(innerKey('LCTL(KC_C)')).toBe('KC_C');
+    expect(innerKey('LCTL(LSFT(KC_C))')).toBe('KC_C');
+    expect(innerKey('C(S(KC_C))')).toBe('KC_C');
+    expect(innerKey('MEH(KC_X)')).toBe('KC_X');
+    expect(innerKey('LCTL_T(KC_GRV)')).toBe('KC_GRV');
+    expect(innerKey('CTL_T(KC_GRV)')).toBe('KC_GRV');
+    expect(innerKey('LT(11,KC_W)')).toBe('KC_W');
+  });
+  it('is undefined for anything that is not such a wrapper', () => {
+    expect(innerKey('KC_A')).toBeUndefined();
+    expect(innerKey('MO(2)')).toBeUndefined();
+    expect(innerKey('TD(TD_X)')).toBeUndefined();
+    expect(innerKey('LCTL(')).toBeUndefined();
+  });
+});
+
+describe('modifier tables', () => {
+  it('resolves wrapper and Mod-Tap names, aliases included', () => {
+    expect(modFn('LCS')?.mods).toEqual(['Ctrl', 'Shift']);
+    expect(modFn('C')?.fn).toBe('LCTL');
+    expect(modFn('ALGR')?.fn).toBe('RALT');
+    expect(modFn('LCTL_T')).toBeUndefined();
+    expect(tapFn('LCTL_T')?.fn).toBe('LCTL');
+    expect(tapFn('CMD_T')?.fn).toBe('LGUI');
+    expect(tapFn('LCTL')).toBeUndefined();
+    expect(modFn('HYPR')?.mods).toEqual(['Hyper']);
   });
 });
 
@@ -55,5 +88,9 @@ describe('keycodes helpers', () => {
     expect(isModifierCode('AltRight')).toBe(true);
     expect(isModifierCode('KeyA')).toBe(false);
     expect(lookup('KC_BSPC')?.label).toBe('Bksp');
+    expect(lookup('KC_BACKSPACE')?.label).toBe('Bksp');
+    expect(lookup('RGB_TOG')?.code).toBe('UG_TOGG');
+    expect(lookup('KC_MS_U')?.code).toBe('MS_UP');
+    expect(lookup('NOT_A_KEY')).toBeUndefined();
   });
 });

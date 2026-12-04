@@ -1,4 +1,4 @@
-import { lookup } from './keycodes';
+import { layerFns, lookup, modFn, tapFn } from './keycodes';
 
 export interface Call {
   name: string;
@@ -37,16 +37,17 @@ export function splitCall(text: string): Call | null {
   return { name: m[1], args };
 }
 
-const modNames: Record<string, string> = {
-  LCTL: 'Ctrl', LSFT: 'Shift', LALT: 'Alt', LGUI: 'GUI',
-  RCTL: 'R Ctrl', RSFT: 'R Shift', RALT: 'R Alt', RGUI: 'R GUI',
+const osmMods: Record<string, string> = {
+  MOD_LCTL: 'Ctrl', MOD_LSFT: 'Shift', MOD_LALT: 'Alt', MOD_LGUI: 'GUI',
+  MOD_RCTL: 'R Ctrl', MOD_RSFT: 'R Shift', MOD_RALT: 'R Alt', MOD_RGUI: 'R GUI',
+  MOD_MEH: 'Ctrl+Shift+Alt', MOD_HYPR: 'Hyper',
 };
-const multiMods: Record<string, string[]> = {
-  LCA: ['Ctrl', 'Alt'],
-  MEH: ['Ctrl', 'Shift', 'Alt'],
-  HYPR: ['Hyper'],
-};
-const layerFns = ['MO', 'TG', 'TO', 'TT', 'OSL', 'DF'];
+
+/** `MOD_LCTL | MOD_LSFT` -> 'Ctrl+Shift', or undefined if any part is not a known MOD_* name. */
+function osmNames(arg: string): string | undefined {
+  const parts = arg.split('|').map((p) => osmMods[p.trim()]);
+  return parts.length > 0 && parts.every(Boolean) ? parts.join('+') : undefined;
+}
 
 function layerNumber(s: string): number | undefined {
   return /^\d+$/.test(s) ? Number(s) : undefined;
@@ -60,7 +61,7 @@ export function describeKey(text: string): KeyView {
   const call = splitCall(t);
   if (!call) {
     const known = lookup(t);
-    if (known) return { main: known.label, kind: 'basic' };
+    if (known) return { main: known.short ?? known.label, kind: 'basic' };
     if (t.startsWith('KC_')) return { main: t.slice(3), kind: 'basic' };
     return { main: t, kind: 'other' };
   }
@@ -80,17 +81,22 @@ export function describeKey(text: string): KeyView {
   if (name === 'TD' && args.length === 1) {
     return { main: 'TD', sub: args[0].replace(/^TD_/, ''), kind: 'tapdance' };
   }
-  const tapMod = /^([LR](?:CTL|SFT|ALT|GUI))_T$/.exec(name);
-  if (tapMod && args.length === 1) {
-    return { main: describeKey(args[0]).main, sub: modNames[tapMod[1]], kind: 'modtap' };
+  const tap = tapFn(name);
+  if (tap && args.length === 1) {
+    return { main: describeKey(args[0]).main, sub: tap.mods.join('+'), kind: 'modtap' };
   }
-  if ((name in modNames || name in multiMods) && args.length === 1) {
+  if (name === 'OSM' && args.length === 1) {
+    const names = osmNames(args[0]);
+    if (names) return { main: names, sub: 'OS', kind: 'modtap' };
+  }
+  if (modFn(name) && args.length === 1) {
     const mods: string[] = [];
     let inner = t;
     for (;;) {
       const c = splitCall(inner);
-      if (!c || c.args.length !== 1 || !(c.name in modNames || c.name in multiMods)) break;
-      mods.push(...(c.name in modNames ? [modNames[c.name]] : multiMods[c.name]));
+      const m = c && c.args.length === 1 ? modFn(c.name) : undefined;
+      if (!c || !m) break;
+      mods.push(...m.mods);
       inner = c.args[0];
     }
     return { main: [...mods, describeKey(inner).main].join('+'), kind: 'chord' };

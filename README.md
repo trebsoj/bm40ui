@@ -4,9 +4,14 @@ Desktop app (Tauri 2: Rust backend + SvelteKit/Svelte 5 UI) to manage the QMK ke
 BM40 RGB keyboard, like the QMK Configurator but on your local firmware repo.
 
 - **keymap.c** tab: visual keyboard with a layer selector (0-15); edit a key by typing a
-  keycode, pressing the physical key, or picking it from the palette. A Code view edits the
-  raw file. Edits only touch keycode tokens, so comments, formatting, combos and tap dances
-  are preserved.
+  keycode (`KEY:` box), pressing the physical key (`⌨ Press a key`), or picking it from a
+  QMK-Configurator-like picker with the tabs *ANSI*, *ISO/JIS*, *Quantum*, *Lighting* and
+  *App, Media and Mouse* plus a search box. Clicking a button applies it to the selected key;
+  buttons with a `...` box (layer functions `MO`/`TG`/`TO`/`TT`/`DF`/`PDF`/`OSL`, `LT n`,
+  modifier combos such as `LCtl`, Mod-Tap such as `LCtl_T`, `TD`, and `Any`) use the value typed
+  under them. The button matching the key's current keycode is highlighted. A Code view edits
+  the raw file. Edits only touch keycode tokens, so comments, formatting, combos and tap
+  dances are preserved.
 - **rules.mk** and **config.h** tabs: text editors.
 - **Compile** / **Flash** buttons with a live output panel (see below).
 
